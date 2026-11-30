@@ -135,10 +135,15 @@ namespace JacRed.Infrastructure.Indexers
             && TopicId(tracker, url) is string id
             && id == TopicId(otherTracker, otherUrl);
 
-        /// <summary>The topic id in the url, or null on a tracker without one.</summary>
+        // Longer urls are not read: the `(?:[^#]*&)?` of the topic id patterns backtracks quadratically on a url
+        // stuffed with `&`, and real topic urls are far shorter.
+        internal const int MaxTopicUrlLength = 2048;
+
+        /// <summary>The topic id in the url, or null on a tracker without one or on a url over <see cref="MaxTopicUrlLength"/>.</summary>
         internal static string TopicId(string tracker, string url)
         {
-            if (string.IsNullOrEmpty(tracker) || string.IsNullOrEmpty(url) || !TopicIdInUrl.TryGetValue(tracker, out var re))
+            if (string.IsNullOrEmpty(tracker) || string.IsNullOrEmpty(url) || url.Length > MaxTopicUrlLength
+                || !TopicIdInUrl.TryGetValue(tracker, out var re))
                 return null;
             var m = re.Match(url);
             return m.Success ? m.Groups[1].Value : null;
