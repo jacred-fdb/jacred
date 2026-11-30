@@ -115,10 +115,11 @@ namespace JacRed.Application.Search
                         var t = temp[hex];
                         bool reliableSeeders = UnreliableSeeders.AnyReliable(t.torrent.trackerName);
 
-                        // A renamed topic keeps its old record in the old bucket (and under an old domain):
-                        // a later copy on the same tracker has the current title.
+                        // A renamed topic keeps its old record in the old bucket (and under an old domain or slug):
+                        // a later copy of the same topic has the current title.
                         var record = records[hex];
-                        if (torrent.trackerName == record.trackerName && IndexerResultMerger.IsLaterUpdate(torrent.updateTime, record.updateTime))
+                        if (IndexerResultMerger.IsLaterUpdate(torrent.updateTime, record.updateTime)
+                            && IndexerResultMerger.IsSameTopic(torrent.trackerName, torrent.url, record.trackerName, record.url))
                         {
                             records[hex] = torrent;
                             TakeRecord(t.torrent, torrent, keepTitle: t.title != null);

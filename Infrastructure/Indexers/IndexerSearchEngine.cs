@@ -278,13 +278,13 @@ namespace JacRed.Infrastructure.Indexers
 
         /// <summary>
         /// Records of <paramref name="season"/>, judged by torrent: a renamed topic keeps its old record in the old bucket,
-        /// and an old title must not bring in a torrent whose later copy on the same tracker is of another season.
+        /// and an old title must not bring in a torrent whose later copy of the same topic is of another season.
         /// </summary>
         static HashSet<TorrentDetails> WithSeason(IEnumerable<TorrentDetails> records, int season)
         {
             var kept = new HashSet<TorrentDetails>(ReferenceEqualityComparer.Instance);
             var keys = new Dictionary<TorrentDetails, string>(ReferenceEqualityComparer.Instance);
-            // The latest copy without the season, by torrent on a tracker.
+            // The latest copy without the season, by torrent in a topic.
             var latestMiss = new Dictionary<string, DateTime>();
             foreach (var t in records)
             {
@@ -305,10 +305,13 @@ namespace JacRed.Infrastructure.Indexers
             ? t.seasons.Contains(season)
             : SeasonEpisodeFilter.TitleHasSeason(t.title, season);
 
+        // Copies of one torrent in one topic; null where the url has no topic id.
         static string CopyKey(TorrentDetails t)
         {
+            string topic = IndexerResultMerger.TopicId(t.trackerName, t.url);
+            if (topic == null) return null;
             string hex = InfoHashHex(t.magnet);
-            return hex == null ? null : t.trackerName + "|" + hex;
+            return hex == null ? null : t.trackerName.ToLowerInvariant() + "|" + topic + "|" + hex;
         }
 
         // Most magnets carry a 40-char hex btih: take it as is, parse only the other forms (base32, v2).

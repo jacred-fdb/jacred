@@ -157,4 +157,60 @@ public class IndexerResultMergerTests
         Assert.Equal("Rutracker title", result.Title);
         Assert.Equal("rutracker", result.Tracker);
     }
+
+    [Fact]
+    public void MergeAndSort_KeepsFirstEpisodeOfSeasonPackOnLostfilm()
+    {
+        // Episodes of one lostfilm season pack share a hash: a later update of another episode is not a rename.
+        var episode10 = Copy("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_10/#1080p", "X (Season 1, Episode 10) [1080p]", Renamed);
+        var episode6 = Copy("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_6/#1080p", "X (Season 1, Episode 6) [1080p]", Renamed.AddDays(1));
+
+        var result = Assert.Single(IndexerResultMerger.MergeAndSort(new[] { episode10 }, new[] { episode6 }));
+
+        Assert.Equal("X (Season 1, Episode 10) [1080p]", result.Title);
+        Assert.Equal("https://www.lostfilm.tv/series/X/season_1/episode_10/#1080p", result.Details);
+    }
+
+    [Fact]
+    public void MergeAndSort_TakesRecordOfLaterCopyWithOtherSlug()
+    {
+        // A renamed rutor topic keeps its id; the slug in the url follows the title.
+        var old = Copy("rutor", "https://rutor.info/torrent/1070749/old-title", "Old title", Renamed);
+        var fresh = Copy("rutor", "https://rutor.info/torrent/1070749/new-title", "New title", Renamed.AddDays(1));
+
+        var result = Assert.Single(IndexerResultMerger.MergeAndSort(new[] { old }, new[] { fresh }));
+
+        Assert.Equal("New title", result.Title);
+        Assert.Equal("https://rutor.info/torrent/1070749/new-title", result.Details);
+    }
+
+    [Fact]
+    public void MergeAndSort_KeepsFirstRecordForLaterCopyOfOtherTopic()
+    {
+        var first = Copy("rutor", "https://rutor.info/torrent/1/first", "First", Renamed);
+        var other = Copy("rutor", "https://rutor.info/torrent/2/other", "Other", Renamed.AddDays(1));
+
+        var result = Assert.Single(IndexerResultMerger.MergeAndSort(new[] { first }, new[] { other }));
+
+        Assert.Equal("First", result.Title);
+    }
+
+    [Theory]
+    [InlineData("rutracker", "https://rutracker.org/forum/viewtopic.php?t=6543210", "6543210")]
+    [InlineData("nnmclub", "https://nnmclub.to/forum/viewtopic.php?t=1882070", "1882070")]
+    [InlineData("kinozal", "https://kinozal.tv/details.php?id=2058877", "2058877")]
+    [InlineData("kinozal", "https://kinozal.tv/userdetails.php?id=12", null)]
+    [InlineData("bitru", "https://bitru.org/details.php?id=42", "42")]
+    [InlineData("rutor", "https://rutor.info/torrent/1070749/slug", "1070749")]
+    [InlineData("megapeer", "https://megapeer.vip/torrent/123456/slug", "123456")]
+    [InlineData("torrentby", "https://torrent.by/654321/slug/", "654321")]
+    [InlineData("toloka", "https://toloka.to/t678901", "678901")]
+    [InlineData("ultradox", "https://ultradox.onl/serial-hd/57542-x.html#h=abcdef01", "57542")]
+    [InlineData("selezen", "https://selezen.org/relizy-ot-selezen/12292-slug-name.html", "12292")]
+    [InlineData("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_6/#1080p", null)]
+    [InlineData("rutracker", null, null)]
+    public void TopicId_ReadsTopicIdOfTrackersThatHaveOne(string tracker, string url, string expected)
+    {
+        Assert.Equal(expected, IndexerResultMerger.TopicId(tracker, url));
+    }
 }

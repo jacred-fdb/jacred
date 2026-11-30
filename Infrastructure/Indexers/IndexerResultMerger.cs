@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace JacRed.Infrastructure.Indexers
 {
@@ -88,13 +89,60 @@ namespace JacRed.Infrastructure.Indexers
         internal static bool IsLaterUpdate(DateTime time, DateTime than) => time - than > TimeSpan.FromSeconds(1);
 
         /// <summary>
-        /// A later record of the same torrent on the same tracker: a renamed topic stays in its old bucket
-        /// (and under an old domain) with the old title. Copies from other trackers keep the first one's record.
+        /// A later record of the same topic: a renamed topic stays in its old bucket (and under an old domain or slug)
+        /// with the old title. Other copies keep the first one's record.
         /// </summary>
         static bool IsLaterCopy(Result item, Result existing) =>
             IsLaterUpdate(item.UpdateTime, existing.UpdateTime)
-            && !string.IsNullOrEmpty(item.Tracker)
-            && string.Equals(item.Tracker, existing.Tracker, StringComparison.OrdinalIgnoreCase);
+            && IsSameTopic(item.Tracker, item.Details, existing.Tracker, existing.Details);
+
+        static readonly Regex ViewTopicId = new(@"viewtopic\.php\?(?:[^#]*&)?t=(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // `/details.php` only: `userdetails.php?id=` is a profile.
+        static readonly Regex DetailsId = new(@"/details\.php\?(?:[^#]*&)?id=(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex TorrentPathId = new(@"/torrent/(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // A DLE post: `/section/57542-slug.html`.
+        static readonly Regex PostId = new(@"/(\d+)-[^/?#]*\.html", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// Trackers whose url carries the topic id, by the url forms their parsers write. On other trackers one torrent
+        /// can legitimately sit on several pages (the episodes of a lostfilm season pack share a hash).
+        /// </summary>
+        static readonly Dictionary<string, Regex> TopicIdInUrl = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["rutracker"] = ViewTopicId,
+            ["nnmclub"] = ViewTopicId,
+            ["mazepa"] = ViewTopicId,
+            ["korsars"] = ViewTopicId,
+            ["anibelka"] = ViewTopicId,
+            ["kinozal"] = DetailsId,
+            ["bitru"] = DetailsId,
+            ["baibako"] = DetailsId,
+            ["rudub"] = DetailsId,
+            ["rutor"] = TorrentPathId,
+            ["megapeer"] = TorrentPathId,
+            ["torrentby"] = new(@"^https?://[^/]+/(\d+)/", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            ["toloka"] = new(@"^https?://[^/]+/t(\d+)(?:$|[/?#])", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+            ["ultradox"] = PostId,
+            ["selezen"] = PostId,
+        };
+
+        /// <summary>
+        /// Whether two records are copies of one topic: the same tracker and the same topic id in the url
+        /// (under another domain, or with another slug). Unknown on trackers without a topic id in the url.
+        /// </summary>
+        internal static bool IsSameTopic(string tracker, string url, string otherTracker, string otherUrl) =>
+            string.Equals(tracker, otherTracker, StringComparison.OrdinalIgnoreCase)
+            && TopicId(tracker, url) is string id
+            && id == TopicId(otherTracker, otherUrl);
+
+        /// <summary>The topic id in the url, or null on a tracker without one.</summary>
+        internal static string TopicId(string tracker, string url)
+        {
+            if (string.IsNullOrEmpty(tracker) || string.IsNullOrEmpty(url) || !TopicIdInUrl.TryGetValue(tracker, out var re))
+                return null;
+            var m = re.Match(url);
+            return m.Success ? m.Groups[1].Value : null;
+        }
 
         /// <summary>The record fields of <paramref name="from"/>; seeders, voices, tracks and the date stay merged over all copies.</summary>
         static void TakeRecord(Result into, Result from)

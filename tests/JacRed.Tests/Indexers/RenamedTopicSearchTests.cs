@@ -20,6 +20,7 @@ public class RenamedTopicSearchTests : IDisposable
     static readonly DateTime Renamed = new(2026, 2, 4, 12, 0, 0, DateTimeKind.Utc);
 
     readonly string _tag = Guid.NewGuid().ToString("N")[..12];
+    readonly string _tracker = PickTracker();
     readonly List<string> _keys = new();
 
     string En => "Re Zero Renamed " + _tag;
@@ -112,9 +113,8 @@ public class RenamedTopicSearchTests : IDisposable
     void Store(string oldTitle, string newTitle, int oldSeeders, int newSeeders,
         TimeSpan? later = null, DateTime? oldCreated = null, DateTime? newCreated = null)
     {
-        string tracker = PickTracker();
-        Add(OldRu, Torrent(tracker, Url("net"), OldRu, oldTitle, oldSeeders, oldCreated ?? Renamed, Renamed));
-        Add(NewRu, Torrent(tracker, Url("org"), NewRu, newTitle, newSeeders, newCreated ?? Renamed, later.HasValue ? Renamed + later.Value : Renamed.AddMonths(9)));
+        Add(OldRu, Torrent(_tracker, Url("net"), OldRu, oldTitle, oldSeeders, oldCreated ?? Renamed, Renamed));
+        Add(NewRu, Torrent(_tracker, Url("org"), NewRu, newTitle, newSeeders, newCreated ?? Renamed, later.HasValue ? Renamed + later.Value : Renamed.AddMonths(9)));
         // Exact (id) search reads bucket keys from fastdb.
         FastDbIndex.Default.RebuildIfChanged();
     }
@@ -127,7 +127,12 @@ public class RenamedTopicSearchTests : IDisposable
         fdb.AddOrUpdate(t);
     }
 
-    string Url(string domain) => $"https://rutracker.{domain}/forum/viewtopic.php?t={_tag}";
+    // One topic id under two domains.
+    string Url(string domain) => _tracker == "kinozal"
+        ? $"https://kinozal.{domain}/details.php?id={TopicId}"
+        : $"https://rutracker.{domain}/forum/viewtopic.php?t={TopicId}";
+
+    long TopicId => Convert.ToInt64(_tag[..8], 16);
 
     TorrentDetails Torrent(string tracker, string url, string ru, string title, int seeders, DateTime createTime, DateTime updateTime) => new()
     {

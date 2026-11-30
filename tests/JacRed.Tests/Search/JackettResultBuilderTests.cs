@@ -181,4 +181,30 @@ public class JackettResultBuilderTests
         Assert.Equal("https://rutracker.org/forum/viewtopic.php?t=1", result.Details);
         Assert.Equal("New title (TV-1) [TV+Special]", result.info.name);
     }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsNewestEpisodeOfSeasonPackOnLostfilm()
+    {
+        // Episodes of one lostfilm season pack share a hash: a later update of another episode is not a rename.
+        var episode10 = Copy("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_10/#1080p", "X (Season 1, Episode 10) [1080p]", new DateTime(2026, 3, 10), Renamed, 6);
+        var episode6 = Copy("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_6/#1080p", "X (Season 1, Episode 6) [1080p]", new DateTime(2026, 2, 10), Renamed.AddDays(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(episode6, episode10), null, false));
+
+        Assert.Equal("X (Season 1, Episode 10) [1080p]", result.Title);
+        Assert.Equal("https://www.lostfilm.tv/series/X/season_1/episode_10/#1080p", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_TakesRecordOfLaterCopyWithOtherSlug()
+    {
+        // A renamed rutor topic keeps its id; the slug in the url follows the title.
+        var old = Copy("rutor", "https://rutor.info/torrent/1070749/old-title", "Old title", new DateTime(2020, 5, 6), Renamed, 6);
+        var fresh = Copy("rutor", "https://rutor.info/torrent/1070749/new-title", "New title", new DateTime(2016, 7, 25), Renamed.AddDays(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, fresh), null, false));
+
+        Assert.Equal("New title", result.Title);
+        Assert.Equal("https://rutor.info/torrent/1070749/new-title", result.Details);
+    }
 }
