@@ -233,4 +233,31 @@ public class JackettResultBuilderTests
         Assert.Equal("Other", result.Title);
         Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
     }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleOffOlderCopyAfterOtherTopic()
+    {
+        // Newest createTime first: the new copy of topic 1, another topic, then the old copy of topic 1.
+        var fresh = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "New title", new DateTime(2020, 5, 6), Renamed.AddDays(1), 6);
+        var other = Copy("kinozal", "https://kinozal.tv/details.php?id=2", "Other topic", new DateTime(2018, 3, 1), Renamed, 4);
+        var old = Copy("kinozal", "https://kinozal.guru/details.php?id=1", "Old title", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, other, fresh), null, false));
+
+        Assert.Equal("Other topic", result.Title);
+        Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleOfLatestOfThreeCopies()
+    {
+        var a = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "Title a", new DateTime(2020, 5, 6), Renamed, 6);
+        var b = Copy("kinozal", "https://kinozal.guru/details.php?id=1", "Title b", new DateTime(2018, 3, 1), Renamed.AddDays(1), 4);
+        var c = Copy("kinozal", "https://kinozal.me/details.php?id=1", "Title c", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(c, b, a), null, false));
+
+        Assert.Equal("Title b", result.Title);
+        Assert.Equal("https://kinozal.guru/details.php?id=1", result.Details);
+    }
 }

@@ -89,8 +89,8 @@ namespace JacRed.Application.Search
                 Dictionary<string, (TorrentDetails torrent, string title, string Name, List<string> AnnounceUrls)> temp = new Dictionary<string, (TorrentDetails, string, string, List<string>)>();
                 // The copy the merged record (title, link, size, info) comes from, by hash.
                 var records = new Dictionary<string, TorrentDetails>();
-                // The kinozal copy the title comes from, by hash.
-                var kinozalTitles = new Dictionary<string, TorrentDetails>();
+                // The latest kinozal copy of a topic, by hash and topic id.
+                var kinozalLatest = new Dictionary<string, TorrentDetails>();
 
                 foreach (var torrent in torrents.Values.OrderByDescending(i => i.createTime).ThenBy(i => i.trackerName == "selezen"))
                 {
@@ -112,7 +112,7 @@ namespace JacRed.Application.Search
                         temp.TryAdd(hex, ((TorrentDetails)torrent.Clone(), torrent.trackerName == "kinozal" ? torrent.title : null, magnetLink.Name, magnetLink.AnnounceUrls?.ToList() ?? new List<string>()));
                         records[hex] = torrent;
                         if (torrent.trackerName == "kinozal")
-                            kinozalTitles[hex] = torrent;
+                            NoteKinozalCopy(kinozalLatest, hex, torrent);
                     }
                     else
                     {
@@ -183,10 +183,9 @@ namespace JacRed.Application.Search
                             t.torrent.title = title;
                         }
 
-                        // Not from an older copy of the topic the kinozal title already comes from.
-                        if (torrent.trackerName == "kinozal" && !IsOlderCopy(torrent, kinozalTitles.GetValueOrDefault(hex)))
+                        // Not from an older copy of a kinozal topic already met.
+                        if (torrent.trackerName == "kinozal" && !NoteKinozalCopy(kinozalLatest, hex, torrent))
                         {
-                            kinozalTitles[hex] = torrent;
                             t.title = torrent.title;
                             temp[hex] = t;
                             UpdateTitle();
@@ -260,10 +259,23 @@ namespace JacRed.Application.Search
         }
         #endregion
 
-        static bool IsOlderCopy(TorrentDetails copy, TorrentDetails than) =>
-            than != null
-            && IndexerResultMerger.IsLaterUpdate(than.updateTime, copy.updateTime)
-            && IndexerResultMerger.IsSameTopic(copy.trackerName, copy.url, than.trackerName, than.url);
+        /// <summary>
+        /// Keeps the latest kinozal copy of each topic; whether <paramref name="copy"/> is older than a copy of its topic met before.
+        /// Copies without a topic id are never older.
+        /// </summary>
+        static bool NoteKinozalCopy(Dictionary<string, TorrentDetails> latest, string hex, TorrentDetails copy)
+        {
+            string topic = IndexerResultMerger.TopicId(copy.trackerName, copy.url);
+            if (topic == null) return false;
+
+            string key = hex + "|" + topic;
+            if (latest.TryGetValue(key, out var met) && IndexerResultMerger.IsLaterUpdate(met.updateTime, copy.updateTime))
+                return true;
+
+            if (met == null || copy.updateTime > met.updateTime)
+                latest[key] = copy;
+            return false;
+        }
 
         /// <summary>
         /// The record fields of <paramref name="from"/>; trackers, magnet, seeders, voices and tracks stay merged,
