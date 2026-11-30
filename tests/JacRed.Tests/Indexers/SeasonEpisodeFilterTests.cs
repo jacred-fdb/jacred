@@ -197,6 +197,7 @@ public class SeasonEpisodeFilterTests
     [InlineData("Dan Da Dan | Дандадан [2024, TV, 12 из 12] WEBRip 720p raw", 2, false)]
     [InlineData("Записки аптекаря (Монолог фармацевта) (1-23 серии из 24) / Kusuriya no Hitorigoto / 2023-2024 / ЛМ (AniLibria), СТ / WEBRip (1080p)", 2, false)]
     [InlineData("Kingdom | Царство [2012, TV, 38 из 38] WEB-DL 1080p raw", 2, false)]
+    [InlineData("Провожающая в последний путь Фрирен / Sousou no Frieren / 2023 / [WEBRip 1080p][HEVC][1-28]", 2, false)]
     // Absolute numbering of a long series is matched by the client: a run from a later episode or past 52
     [InlineData("One Piece | Ван-Пис [1999, TV, 207-1180 эп.] WEBRip 1080p raw+rus", 21, true)]
     [InlineData("Блич / Bleach [168-366 из 366] (2004-2012) HDTV 1080p | D | СВ-Дубль", 2, true)]
