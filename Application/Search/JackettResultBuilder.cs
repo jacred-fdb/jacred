@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Web;
+using JacRed.Infrastructure.Indexers;
 using JacRed.Infrastructure.Trackers;
 using JacRed.Infrastructure.Tracks;
 using JacRed.Models.Api;
@@ -86,6 +87,10 @@ namespace JacRed.Application.Search
             if ((!rqnum && AppInit.conf.mergeduplicates) || (rqnum && AppInit.conf.mergenumduplicates))
             {
                 Dictionary<string, (TorrentDetails torrent, string title, string Name, List<string> AnnounceUrls)> temp = new Dictionary<string, (TorrentDetails, string, string, List<string>)>();
+                // The copy the merged record (title, link, size, info) comes from, by hash.
+                var records = new Dictionary<string, TorrentDetails>();
+                // The latest kinozal copy of a topic, by hash and topic id.
+                var kinozalLatest = new Dictionary<string, TorrentDetails>();
 
                 foreach (var torrent in torrents.Values.OrderByDescending(i => i.createTime).ThenBy(i => i.trackerName == "selezen"))
                 {
@@ -105,11 +110,24 @@ namespace JacRed.Application.Search
                     if (!temp.TryGetValue(hex, out _))
                     {
                         temp.TryAdd(hex, ((TorrentDetails)torrent.Clone(), torrent.trackerName == "kinozal" ? torrent.title : null, magnetLink.Name, magnetLink.AnnounceUrls?.ToList() ?? new List<string>()));
+                        records[hex] = torrent;
+                        if (torrent.trackerName == "kinozal")
+                            NoteKinozalCopy(kinozalLatest, hex, torrent);
                     }
                     else
                     {
                         var t = temp[hex];
                         bool reliableSeeders = UnreliableSeeders.AnyReliable(t.torrent.trackerName);
+
+                        // A renamed topic keeps its old record in the old bucket (and under an old domain or slug):
+                        // a later copy of the same topic has the current title.
+                        var record = records[hex];
+                        if (IndexerResultMerger.IsLaterUpdate(torrent.updateTime, record.updateTime)
+                            && IndexerResultMerger.IsSameTopic(torrent.trackerName, torrent.url, record.trackerName, record.url))
+                        {
+                            records[hex] = torrent;
+                            TakeRecord(t.torrent, torrent, keepTitle: t.title != null);
+                        }
 
                         if (!t.torrent.trackerName.Contains(torrent.trackerName))
                             t.torrent.trackerName += $", {torrent.trackerName}";
@@ -165,7 +183,8 @@ namespace JacRed.Application.Search
                             t.torrent.title = title;
                         }
 
-                        if (torrent.trackerName == "kinozal")
+                        // Not from an older copy of a kinozal topic already met.
+                        if (torrent.trackerName == "kinozal" && !NoteKinozalCopy(kinozalLatest, hex, torrent))
                         {
                             t.title = torrent.title;
                             temp[hex] = t;
@@ -240,6 +259,47 @@ namespace JacRed.Application.Search
         }
         #endregion
 
+        /// <summary>
+        /// Keeps the latest kinozal copy of each topic; whether <paramref name="copy"/> is older than a copy of its topic met before.
+        /// Copies without a topic id are never older.
+        /// </summary>
+        static bool NoteKinozalCopy(Dictionary<string, TorrentDetails> latest, string hex, TorrentDetails copy)
+        {
+            string topic = IndexerResultMerger.TopicId(copy.trackerName, copy.url);
+            if (topic == null) return false;
+
+            string key = hex + "|" + topic;
+            if (latest.TryGetValue(key, out var met) && IndexerResultMerger.IsLaterUpdate(met.updateTime, copy.updateTime))
+                return true;
+
+            if (met == null || copy.updateTime > met.updateTime)
+                latest[key] = copy;
+            return false;
+        }
+
+        /// <summary>
+        /// The record fields of <paramref name="from"/>; trackers, magnet, seeders, voices and tracks stay merged,
+        /// and <c>createTime</c> stays the latest of the copies: the output keeps its newest-first order.
+        /// </summary>
+        static void TakeRecord(TorrentDetails into, TorrentDetails from, bool keepTitle)
+        {
+            into.url = from.url;
+            if (!keepTitle)
+                into.title = from.title;
+            into.size = from.size;
+            into.sizeName = from.sizeName;
+            into.types = from.types;
+            into.name = from.name;
+            into.originalname = from.originalname;
+            into._sn = from._sn;
+            into._so = from._so;
+            into.relased = from.relased;
+            into.quality = from.quality;
+            into.videotype = from.videotype;
+            into.seasons = from.seasons;
+            into.updateTime = from.updateTime;
+        }
+
         #region FFprobe
         static List<ffStream> GetFfprobe(TorrentDetails t, out HashSet<string> langs)
         {
@@ -281,6 +341,7 @@ namespace JacRed.Application.Search
                     Title = i.title,
                     Size = i.size,
                     PublishDate = i.createTime,
+                    UpdateTime = i.updateTime,
                     Category = GetCategoryIds(i, out string categoryDesc),
                     CategoryDesc = categoryDesc,
                     Seeders = i.sid,

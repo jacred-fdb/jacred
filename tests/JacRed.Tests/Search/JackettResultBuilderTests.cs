@@ -109,4 +109,155 @@ public class JackettResultBuilderTests
         Assert.Equal(7, result.Seeders);
         Assert.Equal(1, result.Peers);
     }
+
+    // A renamed topic: the old record stays in its old bucket and under an old domain, here with a later createTime.
+    static TorrentDetails Copy(string tracker, string url, string title, DateTime createTime, DateTime updateTime, int sid) => new()
+    {
+        trackerName = tracker,
+        url = url,
+        title = title,
+        name = title,
+        magnet = Magnet,
+        types = new[] { "anime" },
+        sid = sid,
+        createTime = createTime,
+        updateTime = updateTime,
+    };
+
+    static readonly DateTime Renamed = new(2026, 2, 4, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Build_MergeDuplicates_TakesRecordOfLaterCopyOnSameTracker()
+    {
+        var old = Copy("rutracker", "https://rutracker.net/forum/viewtopic.php?t=1", "Old title [TV+Special]", new DateTime(2020, 5, 6), Renamed, 6);
+        var fresh = Copy("rutracker", "https://rutracker.org/forum/viewtopic.php?t=1", "New title (TV-1) [TV+Special]", new DateTime(2016, 7, 25), Renamed.AddMinutes(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, fresh), null, false));
+
+        Assert.Equal("New title (TV-1) [TV+Special]", result.Title);
+        Assert.Equal("https://rutracker.org/forum/viewtopic.php?t=1", result.Details);
+        Assert.Equal("New title (TV-1) [TV+Special]", result.info.name);
+        Assert.Equal(Renamed.AddMinutes(1), result.UpdateTime);
+        // The date stays the latest createTime: the output is newest first.
+        Assert.Equal(new DateTime(2020, 5, 6), result.PublishDate);
+        Assert.Equal(12, result.Seeders);
+        Assert.Equal("Old title [TV+Special]", old.title);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsNewestRecordOnEqualUpdateTime()
+    {
+        var newest = Copy("rutracker", "https://rutracker.net/forum/viewtopic.php?t=1", "Newest", new DateTime(2020, 5, 6), Renamed, 6);
+        var other = Copy("rutracker", "https://rutracker.org/forum/viewtopic.php?t=1", "Other", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(other, newest), null, false));
+
+        Assert.Equal("Newest", result.Title);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsRecordForLaterCopyOfOtherTracker()
+    {
+        var rutracker = Copy("rutracker", "https://rutracker.org/forum/viewtopic.php?t=1", "Rutracker title", new DateTime(2020, 5, 6), Renamed, 6);
+        var rutor = Copy("rutor", "https://rutor.info/torrent/1", "Rutor title", new DateTime(2016, 7, 25), Renamed.AddDays(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(rutracker, rutor), null, false));
+
+        Assert.Equal("Rutracker title", result.Title);
+        Assert.Equal("https://rutracker.org/forum/viewtopic.php?t=1", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleWithLinkOfLaterCopy()
+    {
+        // Newest createTime first: the old rutracker copy, then kinozal, then the later rutracker copy.
+        var old = Copy("rutracker", "https://rutracker.net/forum/viewtopic.php?t=1", "Old title [TV+Special]", new DateTime(2020, 5, 6), Renamed, 6);
+        var kinozal = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "Kinozal title", new DateTime(2018, 3, 1), Renamed, 4);
+        var fresh = Copy("rutracker", "https://rutracker.org/forum/viewtopic.php?t=1", "New title (TV-1) [TV+Special]", new DateTime(2016, 7, 25), Renamed.AddMinutes(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, kinozal, fresh), null, false));
+
+        Assert.Equal("Kinozal title", result.Title);
+        Assert.Equal("https://rutracker.org/forum/viewtopic.php?t=1", result.Details);
+        Assert.Equal("New title (TV-1) [TV+Special]", result.info.name);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsNewestEpisodeOfSeasonPackOnLostfilm()
+    {
+        // Episodes of one lostfilm season pack share a hash: a later update of another episode is not a rename.
+        var episode10 = Copy("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_10/#1080p", "X (Season 1, Episode 10) [1080p]", new DateTime(2026, 3, 10), Renamed, 6);
+        var episode6 = Copy("lostfilm", "https://www.lostfilm.tv/series/X/season_1/episode_6/#1080p", "X (Season 1, Episode 6) [1080p]", new DateTime(2026, 2, 10), Renamed.AddDays(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(episode6, episode10), null, false));
+
+        Assert.Equal("X (Season 1, Episode 10) [1080p]", result.Title);
+        Assert.Equal("https://www.lostfilm.tv/series/X/season_1/episode_10/#1080p", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_TakesRecordOfLaterCopyWithOtherSlug()
+    {
+        // A renamed rutor topic keeps its id; the slug in the url follows the title.
+        var old = Copy("rutor", "https://rutor.info/torrent/1070749/old-title", "Old title", new DateTime(2020, 5, 6), Renamed, 6);
+        var fresh = Copy("rutor", "https://rutor.info/torrent/1070749/new-title", "New title", new DateTime(2016, 7, 25), Renamed.AddDays(1), 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, fresh), null, false));
+
+        Assert.Equal("New title", result.Title);
+        Assert.Equal("https://rutor.info/torrent/1070749/new-title", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleOfNewerCopyOfSameTopic()
+    {
+        // A renamed kinozal topic: the new copy comes first (later createTime), the old one under another domain after it.
+        var fresh = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "New title", new DateTime(2020, 5, 6), Renamed.AddDays(1), 6);
+        var old = Copy("kinozal", "https://kinozal.guru/details.php?id=1", "Old title", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, fresh), null, false));
+
+        Assert.Equal("New title", result.Title);
+        Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_TakesKinozalTitleOfOtherTopicAsBefore()
+    {
+        // Another kinozal topic on the same hash: the kinozal title of the copy met last, as before.
+        var first = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "First", new DateTime(2020, 5, 6), Renamed.AddDays(1), 6);
+        var other = Copy("kinozal", "https://kinozal.tv/details.php?id=2", "Other", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(first, other), null, false));
+
+        Assert.Equal("Other", result.Title);
+        Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleOffOlderCopyAfterOtherTopic()
+    {
+        // Newest createTime first: the new copy of topic 1, another topic, then the old copy of topic 1.
+        var fresh = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "New title", new DateTime(2020, 5, 6), Renamed.AddDays(1), 6);
+        var other = Copy("kinozal", "https://kinozal.tv/details.php?id=2", "Other topic", new DateTime(2018, 3, 1), Renamed, 4);
+        var old = Copy("kinozal", "https://kinozal.guru/details.php?id=1", "Old title", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, other, fresh), null, false));
+
+        Assert.Equal("Other topic", result.Title);
+        Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleOfLatestOfThreeCopies()
+    {
+        var a = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "Title a", new DateTime(2020, 5, 6), Renamed, 6);
+        var b = Copy("kinozal", "https://kinozal.guru/details.php?id=1", "Title b", new DateTime(2018, 3, 1), Renamed.AddDays(1), 4);
+        var c = Copy("kinozal", "https://kinozal.me/details.php?id=1", "Title c", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(c, b, a), null, false));
+
+        Assert.Equal("Title b", result.Title);
+        Assert.Equal("https://kinozal.guru/details.php?id=1", result.Details);
+    }
 }
