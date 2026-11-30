@@ -207,4 +207,30 @@ public class JackettResultBuilderTests
         Assert.Equal("New title", result.Title);
         Assert.Equal("https://rutor.info/torrent/1070749/new-title", result.Details);
     }
+
+    [Fact]
+    public void Build_MergeDuplicates_KeepsKinozalTitleOfNewerCopyOfSameTopic()
+    {
+        // A renamed kinozal topic: the new copy comes first (later createTime), the old one under another domain after it.
+        var fresh = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "New title", new DateTime(2020, 5, 6), Renamed.AddDays(1), 6);
+        var old = Copy("kinozal", "https://kinozal.guru/details.php?id=1", "Old title", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(old, fresh), null, false));
+
+        Assert.Equal("New title", result.Title);
+        Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
+    }
+
+    [Fact]
+    public void Build_MergeDuplicates_TakesKinozalTitleOfOtherTopicAsBefore()
+    {
+        // Another kinozal topic on the same hash: the kinozal title of the copy met last, as before.
+        var first = Copy("kinozal", "https://kinozal.tv/details.php?id=1", "First", new DateTime(2020, 5, 6), Renamed.AddDays(1), 6);
+        var other = Copy("kinozal", "https://kinozal.tv/details.php?id=2", "Other", new DateTime(2016, 7, 25), Renamed, 12);
+
+        var result = Assert.Single(JackettResultBuilder.Build(Db(first, other), null, false));
+
+        Assert.Equal("Other", result.Title);
+        Assert.Equal("https://kinozal.tv/details.php?id=1", result.Details);
+    }
 }

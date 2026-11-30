@@ -89,6 +89,8 @@ namespace JacRed.Application.Search
                 Dictionary<string, (TorrentDetails torrent, string title, string Name, List<string> AnnounceUrls)> temp = new Dictionary<string, (TorrentDetails, string, string, List<string>)>();
                 // The copy the merged record (title, link, size, info) comes from, by hash.
                 var records = new Dictionary<string, TorrentDetails>();
+                // The kinozal copy the title comes from, by hash.
+                var kinozalTitles = new Dictionary<string, TorrentDetails>();
 
                 foreach (var torrent in torrents.Values.OrderByDescending(i => i.createTime).ThenBy(i => i.trackerName == "selezen"))
                 {
@@ -109,6 +111,8 @@ namespace JacRed.Application.Search
                     {
                         temp.TryAdd(hex, ((TorrentDetails)torrent.Clone(), torrent.trackerName == "kinozal" ? torrent.title : null, magnetLink.Name, magnetLink.AnnounceUrls?.ToList() ?? new List<string>()));
                         records[hex] = torrent;
+                        if (torrent.trackerName == "kinozal")
+                            kinozalTitles[hex] = torrent;
                     }
                     else
                     {
@@ -179,8 +183,10 @@ namespace JacRed.Application.Search
                             t.torrent.title = title;
                         }
 
-                        if (torrent.trackerName == "kinozal")
+                        // Not from an older copy of the topic the kinozal title already comes from.
+                        if (torrent.trackerName == "kinozal" && !IsOlderCopy(torrent, kinozalTitles.GetValueOrDefault(hex)))
                         {
+                            kinozalTitles[hex] = torrent;
                             t.title = torrent.title;
                             temp[hex] = t;
                             UpdateTitle();
@@ -253,6 +259,11 @@ namespace JacRed.Application.Search
             return result;
         }
         #endregion
+
+        static bool IsOlderCopy(TorrentDetails copy, TorrentDetails than) =>
+            than != null
+            && IndexerResultMerger.IsLaterUpdate(than.updateTime, copy.updateTime)
+            && IndexerResultMerger.IsSameTopic(copy.trackerName, copy.url, than.trackerName, than.url);
 
         /// <summary>
         /// The record fields of <paramref name="from"/>; trackers, magnet, seeders, voices and tracks stay merged,
