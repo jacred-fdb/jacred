@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using JacRed.Infrastructure.Indexers;
+using JacRed.Infrastructure.Trackers.Anibelka;
+using JacRed.Infrastructure.Trackers.Korsars;
 using JacRed.Models.Api;
 using Xunit;
 
@@ -198,9 +200,12 @@ public class IndexerResultMergerTests
     [Theory]
     [InlineData("rutracker", "https://rutracker.org/forum/viewtopic.php?t=6543210", "6543210")]
     [InlineData("nnmclub", "https://nnmclub.to/forum/viewtopic.php?t=1882070", "1882070")]
+    [InlineData("mazepa", "https://mazepa.to/viewtopic.php?t=31415", "31415")]
     [InlineData("kinozal", "https://kinozal.tv/details.php?id=2058877", "2058877")]
     [InlineData("kinozal", "https://kinozal.tv/userdetails.php?id=12", null)]
     [InlineData("bitru", "https://bitru.org/details.php?id=42", "42")]
+    [InlineData("baibako", "http://baibako.tv/details.php?id=27182", "27182")]
+    [InlineData("rudub", "https://r4.rudub.world/details.php?id=16180", "16180")]
     [InlineData("rutor", "https://rutor.info/torrent/1070749/slug", "1070749")]
     [InlineData("megapeer", "https://megapeer.vip/torrent/123456/slug", "123456")]
     [InlineData("torrentby", "https://torrent.by/654321/slug/", "654321")]
@@ -212,5 +217,23 @@ public class IndexerResultMergerTests
     public void TopicId_ReadsTopicIdOfTrackersThatHaveOne(string tracker, string url, string expected)
     {
         Assert.Equal(expected, IndexerResultMerger.TopicId(tracker, url));
+    }
+
+    [Fact]
+    public void TopicId_ReadsTopicUrlOfAnibelkaAndKorsarsParsers()
+    {
+        Assert.Equal("2326", IndexerResultMerger.TopicId("anibelka", AnibelkaParser.TopicUrl("https://anibelka.com", "2326")));
+        Assert.Equal("98765", IndexerResultMerger.TopicId("korsars", KorsarsParser.TopicUrl("https://korsars.pro", "98765")));
+    }
+
+    [Fact]
+    public void TopicId_UrlOverLengthLimit_IsNotRead()
+    {
+        const string prefix = "https://rutracker.org/forum/viewtopic.php?";
+        string AtLength(int length) => prefix + new string('&', length - prefix.Length - "t=1".Length) + "t=1";
+
+        Assert.Equal("1", IndexerResultMerger.TopicId("rutracker", AtLength(IndexerResultMerger.MaxTopicUrlLength)));
+        Assert.Null(IndexerResultMerger.TopicId("rutracker", AtLength(IndexerResultMerger.MaxTopicUrlLength + 1)));
+        Assert.Null(IndexerResultMerger.TopicId("rutracker", AtLength(100_000)));
     }
 }
