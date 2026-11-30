@@ -110,6 +110,22 @@ public class RenamedTopicSearchTests : IDisposable
         Assert.Equal(Url("net"), result.Details);
     }
 
+    [Fact]
+    public async Task LaterEpisodeWithoutSeasonOnLostfilm_DoesNotDropEpisodeWithSeason()
+    {
+        // Episodes of one lostfilm season pack share a hash but are not copies of one topic.
+        var withSeason = Torrent("lostfilm", $"https://www.lostfilm.tv/series/X{_tag}/season_2/episode_1/", NewRu, $"{NewRu} / {En} / 2 сезон 1 серия [1080p]", 8, Renamed, Renamed);
+        var withoutSeason = Torrent("lostfilm", $"https://www.lostfilm.tv/series/X{_tag}/season_2/episode_2/", NewRu, $"{NewRu} / {En} / серия 2 [1080p]", 6, Renamed, Renamed.AddDays(1));
+        withSeason.seasons = new HashSet<int> { 2 };
+        Add(NewRu, withSeason);
+        Add(NewRu, withoutSeason);
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var result = Assert.Single(await Search(season: 2));
+
+        Assert.Equal(withSeason.url, result.Details);
+    }
+
     void Store(string oldTitle, string newTitle, int oldSeeders, int newSeeders,
         TimeSpan? later = null, DateTime? oldCreated = null, DateTime? newCreated = null)
     {
