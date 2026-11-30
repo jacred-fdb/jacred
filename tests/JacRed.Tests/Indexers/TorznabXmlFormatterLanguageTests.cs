@@ -181,6 +181,7 @@ public class TorznabXmlFormatterLanguageTests
         {
             trackerName = "animelayer",
             title = "Re:Zero kara Hajimeru Isekai Seikatsu 4th Season / Жизнь с нуля в альтернативном мире [ТВ-4] (1-7)",
+            magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
             languages = new HashSet<string> { "jpn" },
             audioLanguages = new HashSet<string> { "jpn" }
         }, rqnum: false);
@@ -194,7 +195,7 @@ public class TorznabXmlFormatterLanguageTests
     [Fact]
     public void ItemsXml_TrackerStatesRussianAndJapaneseAudio_Both()
     {
-        var result = new Result { Tracker = "animelayer", Title = "Атака титанов", languages = new HashSet<string> { "rus", "jpn" }, audioLanguages = new HashSet<string> { "rus", "jpn" } };
+        var result = new Result { Tracker = "animelayer", Title = "Атака титанов", MagnetUri = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", languages = new HashSet<string> { "rus", "jpn" }, audioLanguages = new HashSet<string> { "rus", "jpn" } };
 
         Assert.Equal(new[] { "Japanese", "Russian" }, Languages(TorznabXmlFormatter.ItemsXml(new[] { result }, "5070", false, null)));
     }
@@ -206,6 +207,7 @@ public class TorznabXmlFormatterLanguageTests
         {
             trackerName = "animelayer",
             title = "Атака титанов",
+            magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
             subtitleLanguages = new HashSet<string> { "rus", "eng" },
             ffprobe = new List<ffStream> { Track("subtitle", "fre"), Track("subtitle", "rus") }
         };
