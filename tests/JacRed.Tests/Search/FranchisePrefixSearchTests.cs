@@ -1,4 +1,5 @@
 using JacRed.Application.Index;
+using JacRed.Application.Search;
 using JacRed.Infrastructure.External;
 using JacRed.Infrastructure.Indexers;
 using JacRed.Infrastructure.Persistence;
@@ -12,7 +13,7 @@ namespace JacRed.Tests.Search;
 /// <summary>
 /// kinozal puts the series before the title: "Джеймс Бонд 007: Никогда не говори никогда /
 /// James Bond 007: Never Say Never Again / 1983 / …". Neither name equals the film title,
-/// so the id search must look behind the prefix.
+/// so the id search and the text search must look behind the prefix.
 /// </summary>
 [Collection("FastDb index")]
 public class FranchisePrefixSearchTests : IDisposable
@@ -116,6 +117,19 @@ public class FranchisePrefixSearchTests : IDisposable
         Assert.Equal(new[] { "fire" }, ids);
     }
 
+    [Fact]
+    public async Task ImdbSearch_OneName_KeepsAPrefixOnOneNameOnly()
+    {
+        // Alloha may give only the original name. The Russian name of the record has no prefix,
+        // and it is still the film, unlike "Багажник / Trunk: Locked In" for a text query.
+        Seed("gf-en-prefix", $"Голдфингер {_tag}", $"James Bond 007: Goldfinger {_tag}", 1964, "movie", " (1964) BDRip");
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var ids = await ImdbSearch("tt9990003", $"Goldfinger {_tag}", null, 1964);
+
+        Assert.Equal(new[] { "gf-en-prefix" }, ids);
+    }
+
     async Task<string[]> ImdbSearch(string imdbId, string search, string altName, int year, List<int> categories = null)
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
@@ -140,6 +154,105 @@ public class FranchisePrefixSearchTests : IDisposable
         {
             AppInit.conf.alloha.filterByYear = prev;
         }
+    }
+
+    [Theory]
+    [InlineData("Never Say Never Again {0} 1983", "kinozal-4k rutor")]
+    [InlineData("Никогда не говори никогда {0} 1983", "kinozal-4k ru-only rutor")]
+    public async Task TextSearchWithYear_FindsPrefixedRelease_NotOtherYearOrSeries(string query, string expected)
+    {
+        var results = await TextSearch(string.Format(query, _tag));
+
+        // One title: the text search cannot tell "ru-only" from the film. A prefixed
+        // release of the next year or a series is left out, though an exact name would stay.
+        Assert.Equal(expected.Split(' '), Ids(results));
+    }
+
+    [Theory]
+    [InlineData("The Empire Strikes Back {0} 1980")]
+    [InlineData("Империя наносит ответный удар {0} 1980")]
+    public async Task TextSearchWithYear_PrefixedMatch_KeepsTheFallbackWithoutYear(string query)
+    {
+        // No exact name, so the card search falls back to the title without the year, as a part
+        // of a name: that finds "Episode V - The Empire Strikes Back". A prefixed release of the
+        // year must not stand in for it.
+        Seed("sw-prefix", $"Звёздные войны: Империя наносит ответный удар {_tag}", $"Star Wars: The Empire Strikes Back {_tag}", 1980, "movie", " (1980) BDRip");
+        Seed("sw-episode", $"Звёздные войны: Эпизод 5 - Империя наносит ответный удар {_tag}", $"Star Wars: Episode V - The Empire Strikes Back {_tag}", 1980, "movie", " (1980) BDRip");
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var results = await TextSearch(string.Format(query, _tag));
+
+        Assert.Equal(new[] { "sw-episode", "sw-prefix" }, Ids(results));
+    }
+
+    [Theory]
+    // A show of the film year: "Вызов / The Challenge" is a subtitle of "Squid Game".
+    [InlineData("Игра в кальмара: Вызов", "Squid Game: The Challenge", "tvshow", "The Challenge")]
+    [InlineData("Игра в кальмара: Вызов", "Squid Game: The Challenge", "docuserial documovie", "Вызов")]
+    // A TV making-of of the film year.
+    [InlineData("Большой киночарт: Вызов", "Большой киночарт: Вызов", "docuserial documovie", "Вызов")]
+    // Another film of the year: "Багажник", whose original name has the title as its subtitle.
+    [InlineData("Багажник", "Trunk: The Challenge", "movie", "The Challenge")]
+    public async Task TextSearchWithYear_PrefixedMatch_NeedsAFilmWithAPrefixOnBothNames(string name, string original, string types, string title)
+    {
+        Seed("film", $"Вызов {_tag}", $"The Challenge {_tag}", 2023, "movie", " (2023) WEB-DL");
+        Seed("other", $"{name} {_tag}", $"{original} {_tag}", 2023, types, " (2023) WEB-DL");
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var results = await TextSearch($"{title} {_tag} 2023");
+
+        Assert.Equal(new[] { "film" }, Ids(results));
+    }
+
+    [Fact]
+    public async Task TextSearchWithYear_TitleEndingTooManyBuckets_GetsNoFranchiseMatches()
+    {
+        for (int i = 0; i <= FastDbIndex.MaxFranchiseKeys; i++)
+            Seed($"many-{i}", $"Серия {i}: Огонь и лёд {_tag}", $"Series {i}: Fire and Ice {_tag}", 2001, "movie", " (2001) DVDRip");
+        Seed("fire", $"Огонь и лёд {_tag}", $"Fire and Ice {_tag}", 2001, "movie", " (2001) DVDRip");
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var results = await TextSearch($"Fire and Ice {_tag} 2001");
+
+        Assert.Equal(new[] { "fire" }, Ids(results));
+    }
+
+    [Theory]
+    [InlineData(2, null)]
+    [InlineData(0, 5000)]
+    public async Task TextSearchWithYear_SeriesCard_GetsNoFranchiseMatches(int isSerial, int? category)
+    {
+        // The franchise pass takes films; "anime" is a film type too, and a series card takes
+        // that type, so the pass would add the series "Клинок: Вызов".
+        Seed("series", $"Вызов {_tag}", $"The Challenge {_tag}", 2023, "serial", " (2023) [1-8 из 8]");
+        Seed("anime", $"Клинок: Вызов {_tag}", $"Blade: The Challenge {_tag}", 2023, "anime", " (2023) [1-12 из 12]");
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var results = await TextSearch($"The Challenge {_tag} 2023", isSerial, category.HasValue ? new List<int> { category.Value } : null);
+
+        Assert.Equal(new[] { "series" }, Ids(results));
+    }
+
+    [Fact]
+    public async Task TextSearchWithYear_SameYearSubtitleOnOneName_IsAKnownFalseMatch()
+    {
+        Seed("film", $"Тёмная сторона {_tag}", $"Bloodline {_tag}", 2018, "movie", " (2018) WEB-DL");
+        Seed("dead", $"День мертвецов: Злая кровь {_tag}", $"Day of the Dead: Bloodline {_tag}", 2018, "movie", " (2018) BDRip");
+        FastDbIndex.Default.RebuildIfChanged();
+
+        var results = await TextSearch($"Bloodline {_tag} 2018");
+
+        // Known risk: "Day of the Dead: Bloodline" is another 2018 film, but it has the title
+        // behind a prefix and a prefix on the other name, as kinozal names a Bond film.
+        Assert.Equal(new[] { "dead", "film" }, Ids(results));
+    }
+
+    [Fact]
+    public async Task TextSearchWithoutYear_KeepsExactNamesOnly()
+    {
+        var results = await TextSearch("Never Say Never Again " + _tag);
+
+        Assert.Equal(new[] { "rutor" }, Ids(results));
     }
 
     [Fact]
@@ -178,6 +291,26 @@ public class FranchisePrefixSearchTests : IDisposable
         Assert.Equal(expected, FastDbIndex.IsFranchiseMatch(name, original, nameSn, originalSn));
     }
 
+    [Theory]
+    [InlineData("Багажник", "Trunk: Locked In", null, "lockedin", true, false)]
+    [InlineData("Голдфингер", "James Bond 007: Goldfinger", null, "goldfinger", true, false)]
+    [InlineData("Джеймс Бонд 007: Голдфингер", "Goldfinger", "голдфингер", null, true, false)]
+    [InlineData("Багажник: Запертая", "Trunk: Locked In", null, "lockedin", true, true)]
+    [InlineData("Trunk: Locked In", "Trunk: Locked In", null, "lockedin", true, true)]
+    [InlineData("Мертвые как я: Жизнь после смерти", null, "жизньпослесмерти", null, true, true)]
+    public void IsFranchiseMatch_OneName_OtherNamePrefixedForTextOnly(string name, string original, string nameSn, string originalSn, bool byId, bool byText)
+    {
+        Assert.Equal(byId, FastDbIndex.IsFranchiseMatch(name, original, nameSn, originalSn));
+        Assert.Equal(byText, FastDbIndex.IsFranchiseMatch(name, original, nameSn, originalSn, otherNamePrefixed: true));
+    }
+
+    async Task<List<Result>> TextSearch(string query, int isSerial = -1, List<int> categories = null)
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        return await IndexerSearchEngine.SearchCombinedAsync(
+            new IndexerSearchRequest { Query = query, IsSerial = isSerial, Categories = categories }, cache, new JackettSearchService(FastDbIndex.Default));
+    }
+
     static string StringConvertName(string value) => JacRed.Infrastructure.Utils.StringConvert.SearchName(value);
 
     void Seed(string id, string name, string original, int year, string type, string tail)
@@ -191,7 +324,7 @@ public class FranchisePrefixSearchTests : IDisposable
         {
             url = UrlBase + id + "/" + _tag,
             trackerName = PickTracker(),
-            types = new[] { type },
+            types = type.Split(' '),
             title = $"{name} / {original}{tail}",
             name = name,
             originalname = original,
