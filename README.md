@@ -2,6 +2,17 @@
 
 ![Jacred — A Torrent aggregator & file database](web/public/img/jacred-social-preview.png)
 
+> [!IMPORTANT]
+> **Статус проекта**
+>
+> Публичная open source разработка этого репозитория **завершена**. Актуальная кодовая база и дальнейшее развитие ведутся в **приватном репозитории**.
+>
+> Публичный сервис JacRed при этом **продолжает работать**: поисковый API доступен и им можно пользоваться (например, [jacred.stream](https://jacred.stream)). По вопросам и сбоям **API-запросов к сервису** можно открывать [Issues](https://github.com/jacred-fdb/jacred/issues) — такие обращения по-прежнему рассматриваются.
+>
+> **Синхронизация отключена**, сервер sync выключен: подтянуть базу через `syncapi` нельзя.
+>
+> Код в этом репозитории — **архивный снимок**. Многие трекеры уже работают некорректно; парсинг и сборка FileDB (fdb) дают неверные или неполные данные. Самостоятельный запуск из этих исходников «как есть» не рассчитан на рабочий результат. Pull request’ы с доработками публичного кода, как правило, не принимаются; лицензия AGPL-3.0 сохраняется.
+
 [![Build](https://github.com/jacred-fdb/jacred/actions/workflows/build.yml/badge.svg)](https://github.com/jacred-fdb/jacred/actions/workflows/build.yml)
 [![Release](https://github.com/jacred-fdb/jacred/actions/workflows/release.yml/badge.svg)](https://github.com/jacred-fdb/jacred/actions/workflows/release.yml)
 [![Documentation](https://img.shields.io/badge/docs-Mintlify-0D9373?logo=mintlify&logoColor=white)](https://docs.jacred.stream)
@@ -73,7 +84,7 @@ curl -s https://raw.githubusercontent.com/jacred-fdb/jacred/main/jacred.sh | bas
 - Перезапуск: `systemctl restart jacred`
 - Полный crontab для парсинга: `crontab /opt/jacred/Data/crontab`
 
-> По умолчанию синхронизация отключена, FileDB пустая, парсинг — по cron. Чтобы подтягивать базу с внешнего сервера, укажите `syncapi` в конфиге ([конфигурация](docs/configuration/overview.mdx)). Снимок при установке — опция `--download-db`.
+> Для поиска используйте публичный API сервиса. Локальная установка из этого репозитория: sync и сервер sync выключены; парсинг и FileDB в текущем коде для многих трекеров некорректны. На `syncapi` / `--download-db` рассчитывать не стоит.
 
 Docker: [документация по развёртыванию](docs/deployment/docker.mdx).
 
