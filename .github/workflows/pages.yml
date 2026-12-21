@@ -46,7 +46,7 @@ jobs:
           VITE_API_BASE_URL: https://jacred.stream
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: web/dist
 
